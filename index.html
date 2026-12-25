@@ -3404,7 +3404,7 @@ function fireWeapon(w){
  var wd=WEAPONS[w.id],p=P;if(!wd||wd.melee)return;
  var mul=p.dmgMult,dmg=weaponDamage(w.id)*(1+0.35*(w.lvl-1))*mul;
  var target=nearestEnemy(p.x,p.y,wd.range||440)||nearbyCrystals(p.x,p.y,wd.range||440).sort((a,b)=>dist2(a.x,a.y,p.x,p.y)-dist2(b.x,b.y,p.x,p.y))[0],ang=Math.atan2(p.dir.y,p.dir.x);if(target)ang=Math.atan2(target.y-p.y,target.x-p.x);
- if(w.id==='fan')ang=inputAngle(p);
+ /* веер стрел теперь наводится на ближайшего врага, как остальные дальнобойные атаки */
  p.dir.x=Math.cos(ang);p.dir.y=Math.sin(ang);var i,a;
  p.visualAttack={dirX:p.dir.x};
  var art=RANGED_ART[w.id];
@@ -3977,7 +3977,7 @@ for(const [id,weapon] of Object.entries(armoryTypes))WEAPONS[id]={...weapon,armo
 
 function weaponDescription(id){
  const text={cleave:'Широкий ближний удар',twinstrike:'Два быстрых выпада клинками',holy:'Зона света вокруг героя',
-  smite:'Удар молотом по области',fan:'Веер стрел по направлению управления',crows:'Самонаводящиеся чёрные вороны',
+  smite:'Удар молотом по области',fan:'Веер стрел в сторону ближайшего врага',crows:'Самонаводящиеся чёрные вороны',
   shadow:'Постоянное фиолетовое пламя по направлению управления',chain:'Молния перескакивает между целями',
   frost:'Пронзающий ледяной кристалл',fists:'Серия быстрых ближних ударов'};
  return text[id]||'Дополнительное оружие';
