@@ -186,6 +186,9 @@ body.playing #miniMapButton{display:block}
 body:has(#worldMap:not(.hidden)) #miniMapButton{visibility:hidden}
 #levelup{padding-block:10px}
 
+
+/* Плавающий стик: позицию задаёт JS, центр = точка касания */
+#joyBase{left:0!important;top:0!important;right:auto!important;bottom:auto!important;margin:0!important;width:104px!important;height:104px!important;visibility:hidden;}
 </style>
 </head>
 <body>
@@ -208,7 +211,7 @@ body:has(#worldMap:not(.hidden)) #miniMapButton{visibility:hidden}
  <div id="classGrid"></div>
  <div id="heroInfo"></div>
  <button id="fightBtn"><span>⚔ В БОЙ!</span></button>
- <div class="menuHint">WASD / стрелки / джойстик — движение &nbsp;•&nbsp; ESC — пауза &nbsp;•&nbsp; двойной клик по герою — быстрый старт</div>
+ <div class="menuHint">WASD / стрелки / сенсорный стик — движение &nbsp;•&nbsp; ESC — пауза &nbsp;•&nbsp; двойной клик по герою — быстрый старт</div>
 </div>
 <div id="levelup" class="overlay hidden">
  <h2 style="color:#ffd700;font-size:30px;margin:0 0 6px;">НОВЫЙ УРОВЕНЬ!</h2>
@@ -674,7 +677,7 @@ function drawHeroFace(cv,cls){drawHeroPortrait(cv,cls,G.time||performance.now()/
 })();
 
 /* ===== КНОПКА МЕНЮ И ПАУЗА ===== */
-function setPaused(on){if(!P)return;if(on&&G.state==='play'){G.state='paused';joy.active=false;joy.vx=0;joy.vy=0;joyKnob.style.transform='translate(0,0)';document.getElementById('pauseMenu').classList.remove('hidden');}else if(!on&&G.state==='paused'){document.getElementById('pauseMenu').classList.add('hidden');G.state='play';lastT=performance.now();}}
+function setPaused(on){if(!P)return;if(on&&G.state==='play'){G.state='paused';joyReset();document.getElementById('pauseMenu').classList.remove('hidden');}else if(!on&&G.state==='paused'){document.getElementById('pauseMenu').classList.add('hidden');G.state='play';lastT=performance.now();}}
 document.getElementById('menuBtn').addEventListener('pointerdown',function(e){e.stopPropagation();setPaused(true);});
 document.getElementById('resumeBtn').onclick=function(){
  document.getElementById('pauseMenu').classList.add('hidden');
@@ -690,6 +693,16 @@ document.getElementById('toMenuBtn').onclick=function(){
 /* ===== СТИК УПРАВЛЕНИЯ ===== */
 var joy={active:false,id:null,vx:0,vy:0};
 var joyBase=document.getElementById('joyBase'),joyKnob=document.getElementById('joyKnob');
+function joyHalf(){return joyBase.offsetWidth/2||52;}
+function joyReset(){joy.active=false;joy.vx=0;joy.vy=0;joyKnob.style.transform='translate(0,0)';joyBase.style.visibility='hidden';}
+function joyPlace(e){
+ var h=joyHalf(),vw=innerWidth,vh=innerHeight,pad=8,bot=132;
+ var x=e.clientX,y=e.clientY;
+ x=Math.min(Math.max(x,h+pad),vw-h-pad);
+ y=Math.min(Math.max(y,h+pad),vh-bot);
+ joyBase.style.transform='translate('+(x-h)+'px,'+(y-h)+'px)';
+ joyBase.style.visibility='visible';
+}
 function joyCenter(){var r=joyBase.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};}
 function joyMove(e){
  var c=joyCenter();
@@ -699,18 +712,16 @@ function joyMove(e){
  joy.vx=dx/m;joy.vy=dy/m;
  if(P){var lv=Math.hypot(joy.vx,joy.vy);if(lv>0.05){P.dir.x=joy.vx/lv;P.dir.y=joy.vy/lv;P.aimX=P.dir.x;P.aimY=P.dir.y;}}
 }
-var JOY_REACH=150;
 function joyStart(e){
  if(G.state!=='play'||!P)return;
- var c=joyCenter();
- if(Math.hypot(e.clientX-c.x,e.clientY-c.y)<=JOY_REACH){
-  joy.active=true;joy.id=e.pointerId;joyMove(e);
-  try{(e.currentTarget||canvas).setPointerCapture(e.pointerId);}catch(_){}
-  e.preventDefault();
- }
+ if(joy.active&&e.pointerId!==joy.id)return;
+ joyPlace(e);
+ joy.active=true;joy.id=e.pointerId;joyMove(e);
+ try{(e.currentTarget||joyBase).setPointerCapture(e.pointerId);}catch(_){}
+ e.preventDefault();
 }
 function joyEnd(e){
- if(joy.active&&e.pointerId===joy.id){joy.active=false;joy.vx=0;joy.vy=0;joyKnob.style.transform='translate(0,0)';}
+ if(joy.active&&e.pointerId===joy.id)joyReset();
 }
 canvas.addEventListener('pointerdown',joyStart,{passive:false});
 joyBase.addEventListener('pointerdown',joyStart,{passive:false});
@@ -3630,7 +3641,7 @@ function closeWorldMap() {
 }
 miniMapButton.onclick=()=>{
  if(G.state!=='play')return;
- G.state='map';joy.active=false;joy.vx=joy.vy=0;joyKnob.style.transform='translate(0,0)';
+ G.state='map';joyReset();
  paintWorldMap();mapOverlay.classList.remove('hidden');mapOverlay.querySelector('button').focus();
 };
 mapOverlay.querySelector('button').onclick=closeWorldMap;
@@ -3927,7 +3938,7 @@ function showArmory(){
  };
 }
 openLevelUp=function(){
- G.state='levelup';joy.active=false;joy.vx=joy.vy=0;joyKnob.style.transform='translate(0,0)';
+ G.state='levelup';joyReset();
  const pool=UPGRADES.filter(item=>item.id!=='armory'||availableArmory().length);
  const options=document.getElementById('choices');options.replaceChildren();
  for(let i=0;i<3&&pool.length;i++){
