@@ -453,7 +453,7 @@ var BOSSES=[
 
 var G={state:'start',time:0,enemies:[],projs:[],eprojs:[],crystals:[],meats:[],arts:[],tele:[],fx:[],dmgs:[],bosses:[],zones:[],flies:[],parts:[],meleeQueue:[],corpses:[],shake:0,hurtFlash:0,spawnT:2.0,crystalT:1.5,kills:0,bossIdx:0,lvQ:0,banner:null,camX:0,camY:0};
 var P=null;
-function xpNeed(l){return Math.floor(12*Math.pow(l,1.9));}
+function xpNeed(l){return Math.floor(12*Math.pow(l,1.7));}
 
 function resetGame(ci){
  var c=CLASSES[ci];
@@ -502,7 +502,7 @@ function damageEnemy(e,dmg){
 }
 function hurtPlayer(d){
  if(!P||P.invulnT>0||P.buffs.inv>0)return;
- var real=Math.max(1,d-P.armor);
+ var real=Math.max(1,(d-P.armor)*(1-.08*(P.armorPicks||0)));
  P.hp-=real;P.hitCD=0.5;G.shake=Math.max(G.shake,5);G.hurtFlash=.35;
  G.fx.push({t:'hitp',x:P.x,y:P.y,life:0.3,max:0.3});
  if(P.hp<=0){P.hp=0;endGame(false);}
@@ -1116,7 +1116,7 @@ function update(dt){
  for(var k in p.buffs)if(p.buffs[k]>0)p.buffs[k]=Math.max(0,p.buffs[k]-dt);
  if(p.regen||p.regRate)p.hp=Math.min(p.maxHp,p.hp+(p.regen+p.maxHp*p.regRate)*dt);
  G.spawnT-=dt;
- if(!G.finalStarted&&G.spawnT<=0){G.spawnT=Math.max(0.6,2.0-G.time/500);var wave=1+Math.min(9,Math.floor(G.time/200));var count=waveSize(wave);for(var i=0;i<count;i++)spawnEnemy();}
+ if(!G.finalStarted&&G.spawnT<=0){G.spawnT=1;var exact=spawnRate(G.time)*(G.calmT>0?.25:1)+(G.spawnRemainder||0),count=Math.floor(exact);G.spawnRemainder=exact-count;for(var i=0;i<count;i++)spawnEnemy();}
  var bt=[300,600,900];
  while(G.bossIdx<3&&G.time>=bt[G.bossIdx]){spawnBoss(G.bossIdx);G.bossIdx++;}
  G.crystalT-=dt;
@@ -1150,7 +1150,7 @@ function updateEprojs(dt){
 function updateFx(dt){
  if(G.shake>0)G.shake=Math.max(0,G.shake-dt*20);G.hurtFlash=Math.max(0,(G.hurtFlash||0)-dt*1.6);
  for(var i=0;i<G.fx.length;i++){var f=G.fx[i];
-  if(f.t==='meteor'){f.delay-=dt;if(f.delay<=0){nova(f.x,f.y,f.r,f.dmg,f.col||'#7fa0ff');G.fx.push({t:'pillar',x:f.x,y:f.y,r:f.r,life:.55,max:.55,col:f.col||'#9ce8ff'});if(f.trailKind==='nature')G.fx.push({t:'natureBloom',trailKind:'nature',x:f.x,y:f.y,r:f.r,life:.75,max:.75});spawnBurst(f.x,f.y,f.col||'#9ce8ff',28,190,3.8);G.shake=Math.max(G.shake,5);f.done=true;}}
+  if(f.t==='meteor'){f.delay-=dt;if(f.delay<=0){G.src='skill';nova(f.x,f.y,f.r,f.dmg,f.col||'#7fa0ff');G.src=null;G.fx.push({t:'pillar',x:f.x,y:f.y,r:f.r,life:.55,max:.55,col:f.col||'#9ce8ff'});if(f.trailKind==='nature')G.fx.push({t:'natureBloom',trailKind:'nature',x:f.x,y:f.y,r:f.r,life:.75,max:.75});spawnBurst(f.x,f.y,f.col||'#9ce8ff',28,190,3.8);G.shake=Math.max(G.shake,5);f.done=true;}}
   else{f.life-=dt;if(f.life<=0)f.done=true;}
  }
  retainInPlace(G.fx,f=>!f.done);
@@ -1318,7 +1318,7 @@ function meleeImpactTarget(e,dmg,push){damageEnemy(e,dmg);if(!e.dead){e.recoil=M
 function performMeleeStrike(st){
  if(!P||G.state!=='play')return;var p=P,wd=WEAPONS[st.id];if(!wd||!wd.melee)return;
  hitCrystalsWithMelee(st);
- var ang=st.ang,mul=p.dmgMult,dmg=weaponDamage(st.id)*(1+0.35*(st.lvl-1))*mul,list=allTargets(),i;
+ var ang=st.ang,mul=p.dmgMult,dmg=weaponDamage(st.id)*lvlMul(st.id,st.lvl)*mul,list=allTargets(),i;
  if(st.id==='cleave'){
   var reach=wd.range+(st.lvl-1)*4,hit=[];for(i=0;i<list.length;i++)if(inMeleeCone(list[i],p.x,p.y,ang,reach,wd.arc))hit.push(list[i]);
   var col=p.buffs.dmg>0?'#ff5948':'#ffb46e';G.fx.push({t:'slash',x:p.x,y:p.y-5,r:reach*.88,a:ang,col:col,arc:wd.arc,life:.28,max:.28,w:1.2,sign:st.sign});G.fx.push({t:'slash',x:p.x,y:p.y-5,r:reach*.64,a:ang-st.sign*.08,col:'#fff0d4',arc:wd.arc*.75,life:.2,max:.2,w:.7,sign:st.sign});
@@ -1338,23 +1338,24 @@ function performMeleeStrike(st){
   spawnBurst(fx,fy,'#e6fff8',6,150,2.2);if(fh.length)G.shake=Math.max(G.shake,1.2);
  }
 }
-function updateMeleeQueue(dt){for(var i=G.meleeQueue.length-1;i>=0;i--){var st=G.meleeQueue[i];st.delay-=dt;if(st.delay<=0){G.meleeQueue.splice(i,1);performMeleeStrike(st);}}}
+function updateMeleeQueue(dt){for(var i=G.meleeQueue.length-1;i>=0;i--){var st=G.meleeQueue[i];st.delay-=dt;if(st.delay<=0){G.meleeQueue.splice(i,1);G.src=st.id;performMeleeStrike(st);G.src=null;}}}
 function weaponDamage(id){
  return id===P.cls.weapon?P.cls.stats.dmg:WEAPONS[id].dmg;
 }
 function applyField(weaponSlot){
  const p=P,weapon=WEAPONS[weaponSlot.id];
  const flame=weaponSlot.id==='shadow';
- const power=weaponDamage(weaponSlot.id)*(1+.35*(weaponSlot.lvl-1))*p.dmgMult;
+ const power=weaponDamage(weaponSlot.id)*lvlMul(weaponSlot.id,weaponSlot.lvl)*p.dmgMult;
  const rangeSquared=weapon.range*weapon.range;
  const halfWidth=Math.tan(weapon.halfAngle||0);
  weaponSlot.pulse=G.time;
+ const crowd=(p.cls.id==='warrior'&&!flame)?Math.min(1,.4+1.8/Math.max(1,allTargets().filter(e=>!e.dead&&dist2(e.x,e.y,p.x,p.y)<=rangeSquared).length)):1;
  for(const group of [G.enemies,G.bosses,nearbyCrystals(p.x,p.y,weapon.range)]){
   for(const enemy of group){
    const dx=enemy.x-p.x,dy=enemy.y-p.y;
    if(enemy.dead||dx*dx+dy*dy>rangeSquared)continue;
    if(flame&&Math.abs(dy)>Math.abs(dx)*halfWidth+1e-8)continue;
-   damageEnemy(enemy,power);
+   damageEnemy(enemy,power*crowd);
   }
  }
 }
@@ -1367,12 +1368,25 @@ function updWeapons(dt){
   slot.t-=dt;
   if(slot.t>1e-8)continue;
   slot.t+=weapon.fixedInterval?weapon.cd:weapon.cd/attackRate;if(slot.id==='fan'&&slot.lvl>=5)slot.t/=1.03; // 5 ур. веера стрел: скорострельность +3%
+  G.src=slot.id;const np=G.projs.length,ne=(G.extra||[]).length;
+  withBonus(slot.id,slot.lvl,()=>{
   if(slot.id==='holy'||slot.id==='shadow')applyField(slot);
   else if(slot.id==='storm')fireStorm(slot);
   else if(slot.id==='totem')tickTotem(slot);
   else if(weapon.armory)fireArmoryWeapon(slot,weapon);
   else if(weapon.melee)fireMeleeWeapon(slot);
   else fireWeapon(slot);
+  });
+  if(EXTRA_SHOT[slot.id]&&slot.id!=='chain'&&G.projs.length>np){
+   const first=G.projs[np];
+   for(let k=0;k<bonusSteps(slot.lvl);k++){
+    const d=k?-.2:.2,c=Math.cos(d),sn=Math.sin(d);
+    G.projs.push({...first,vx:first.vx*c-first.vy*sn,vy:first.vx*sn+first.vy*c,hit:new Set(),trail:null});
+   }
+  }
+  for(let i=np;i<G.projs.length;i++)G.projs[i].src=slot.id;
+  for(let i=ne;i<(G.extra||[]).length;i++)G.extra[i].src=slot.id;
+  G.src=null;
  }
 }
 function drawFields(p){
@@ -1960,7 +1974,7 @@ function updateTele(dt){
    var x2=t.x+Math.cos(t.a)*t.len,y2=t.y+Math.sin(t.a)*t.len;G.fx.push({t:'shockline',x:t.x,y:t.y,a:t.a,len:t.len,w:t.w,col:t.col,life:.42,max:.42});
    if(t.effect==='frost'){for(var q=0;q<5;q++){var qq=(q+.5)/5;G.fx.push({t:'moonhit',x:t.x+(x2-t.x)*qq,y:t.y+(y2-t.y)*qq,r:34,col:'#9cecff',life:.45,max:.45});}}
    if(distToSeg(P.x,P.y,t.x,t.y,x2,y2)<t.w*.5+P.r*.45)hurtPlayer(t.dmg);
-   if(t.charge&&t.owner&&!t.owner.dead){t.owner.chargeT=.3;t.owner.chargeA=t.a;}
+   if(t.charge&&t.owner&&!t.owner.dead){t.owner.chargeT=350/(410/FOE_SLOW);t.owner.chargeA=t.a;t.owner.hitT=Math.max(t.owner.hitT,1.15);}
   }else{
    G.fx.push({t:t.effect==='frost'?'frostwave':'slam',x:t.x,y:t.y,r:t.r,col:t.col,life:.5,max:.5,kind:t.effect});G.fx.push({t:'pillar',x:t.x,y:t.y,r:t.r*.6,life:.5,max:.5,col:t.col});spawnBurst(t.x,t.y,t.col,22,180,3.2);G.shake=Math.max(G.shake,6);
    if(dist2(P.x,P.y,t.x,t.y)<Math.pow(t.r+P.r*.45,2))hurtPlayer(t.dmg);
@@ -2871,7 +2885,7 @@ function updateProjs(dt){
    const reach=pr.r+e.r;
    if(e.dead||e.x<minX-reach||e.x>maxX+reach||e.y<minY-reach||e.y>maxY+reach||pr.hit.has(e))continue;
    if(distToSeg(e.x,e.y,ox,oy,pr.x,pr.y)<reach){
-    damageEnemy(e,pr.dmg);pr.hit.add(e);
+    G.src=pr.src||'skill';damageEnemy(e,pr.dmg);G.src=null;pr.hit.add(e);
      if(pr.kind==='fireBurp'&&!e.dead&&e.t!=='bloodcrystal')applyFireBurn(e);
     if(pr.kind==='snare'&&!e.dead&&!e.boss)e.rootT=Math.max(e.rootT,3);
     if(pr.kind==='snare'&&!e.dead&&!e.boss)e.netUntil=G.time+3;
@@ -2958,9 +2972,9 @@ function updateZones(dt){
   if(z.tickT<=0){z.tickT=z.tick;var list=allTargets();
    if(z.orbit){
     var n=z.count||10,bpts=[];for(var b=0;b<n;b++){var ba=(z.ang||0)+b/n*Math.PI*2;bpts.push([z.x+Math.cos(ba)*z.r,z.y+Math.sin(ba)*z.r*.82]);}
-    for(var j=0;j<list.length;j++){var e=list[j];for(var k=0;k<bpts.length;k++){var rr=28+e.r*.5;if(dist2(bpts[k][0],bpts[k][1],e.x,e.y)<rr*rr){damageEnemy(e,z.dmg);break;}}}
+    for(var j=0;j<list.length;j++){var e=list[j];for(var k=0;k<bpts.length;k++){var rr=28+e.r*.5;if(dist2(bpts[k][0],bpts[k][1],e.x,e.y)<rr*rr){G.src='skill';damageEnemy(e,z.dmg);G.src=null;break;}}}
    }else{
-    for(var j2=0;j2<list.length;j2++){var e2=list[j2];if(dist2(z.x,z.y,e2.x,e2.y)<z.r*z.r){if(z.dmg>0)damageEnemy(e2,z.dmg);if(z.fz)e2.frozen=Math.max(e2.frozen,z.fz);if(z.fr)e2.fear=Math.max(e2.fear,z.fr);}}
+    for(var j2=0;j2<list.length;j2++){var e2=list[j2];if(dist2(z.x,z.y,e2.x,e2.y)<z.r*z.r){if(z.dmg>0){G.src='skill';damageEnemy(e2,z.dmg);G.src=null;}if(z.fz)e2.frozen=Math.max(e2.frozen,z.fz);if(z.fr)e2.fear=Math.max(e2.fear,z.fr);}}
    }
   }
   z.dur-=dt;
@@ -3082,14 +3096,15 @@ function updateB3Custom(dt){
  if(G.vineT>0)G.vineT=Math.max(0,G.vineT-dt);
  if(G.vineWave){G.vineWave.t+=dt;G.vineWave.life-=dt;if(G.vineWave.life<=0)G.vineWave=null;}
  // бомбы
- if(G.bombs)for(var i=G.bombs.length-1;i>=0;i--){var b=G.bombs[i];b.t+=dt;if(b.t>=b.dur){
+ G.src='skill';if(G.bombs)for(var i=G.bombs.length-1;i>=0;i--){var b=G.bombs[i];b.t+=dt;if(b.t>=b.dur){
   nova(b.x1,b.y1,b.r,b.dmg,'#ff9a3d');
   G.fx.push({t:'slam',x:b.x1,y:b.y1,r:b.r*.8,col:'#ff8b38',life:.45,max:.45,kind:'fire'});
   G.fx.push({t:'bombblast',x:b.x1,y:b.y1,r:b.r,life:.6,max:.6});
   spawnBurst(b.x1,b.y1,'#ffb84d',34,230,4);spawnBurst(b.x1,b.y1,'#6d6570',20,140,5);G.shake=Math.max(G.shake,8);G.bombs.splice(i,1);
  }}
  // метеоритный дождь 4 секунды
- if(G.meteorRain){
+  G.src=null;
+  if(G.meteorRain){
   var mr=G.meteorRain;mr.life-=dt;
   if(mr.life<=0){G.meteorRain=null;}
   else{
@@ -4002,6 +4017,16 @@ function drawClassFace(g,id,hy,t){
    lineG(g,s*1.8,1.3,s*3.6,1.2,.4,'#766792');
   }
   lineG(g,-2.4,-4,2.4,-4,.4,'#766792');
+   var glow=.82+.18*Math.sin(t*3.2);
+   g.save();
+   for(s=-1;s<=1;s+=2){
+    ellG(g,s*2.7,-.3,3.6,2.8,'rgba(0,210,40,'+(.3*glow)+')');
+    ellG(g,s*2.7,-.3,2.3,1.7,'rgba(0,235,45,'+(.6*glow)+')');
+    ellG(g,s*2.7,-.3,1.55,1.05,'#16f02c','#06581a',.35);
+    ellG(g,s*2.7,-.3,.5,.36,'#b9ff9a');
+    lineG(g,s*3.6,-.5,s*(6+glow*1.4),-1.5,.5,'rgba(20,235,50,'+(.8*glow)+')');
+   }
+   g.restore();
   polyG(g,[0,-5.2,1.4,-3.4,0,-1.8,-1.4,-3.4],'#6fcf5a','#24592a',.5);lineG(g,0,-4.8,0,-2.2,.35,'#24592a');
   ellG(g,0,1.9,1.4,1.8,'#9483b3','#5d4f7a',.45);
   polyG(g,[-6,3,-6.6,8,-4,12,-2,11,-1,16,0,13.6,1.4,16.4,2.4,11,4.4,12,6.6,8,6,3,3,4.6,-3,4.6],'#dfe7e6','#667a76',.7);
@@ -4585,7 +4610,7 @@ function drawEnemyVector(e){
  if(!FOES[e.type]&&(e.type==='skeleton'||e.type==='ghost'||e.type==='ghoul'))drawB4EnemyGear(e.type,bob,t,atk);
  ctx.restore();
  if(!e._bake)drawEnemyStatus(e,x,y,atk);
- if(e.netUntil>G.time)drawNetMesh(ctx,x,y-8,e.r*1.35,.76);
+ drawNetOnEnemy(e,x,y);
  if(e.poison)ellG(ctx,x,y+e.r*.5,e.r*.84,e.r*.23,'rgba(147,232,68,.23)','#b9ef72',1);
  if(e.burn)drawBurnStatus(ctx,x,y-e.r-3);
 }
@@ -4741,7 +4766,7 @@ function fireStorm(slot){
  // Шторм: раз в 3 секунды молнии бьют с неба в случайных врагов вокруг героя
  var wd=WEAPONS.storm,p=P;
  var strikes=Math.min(6,2+(slot.lvl-1)); // 1 уровень - 2 разряда, дальше +1, максимум 6
- var dmg=wd.dmg*(1+.35*(slot.lvl-1))*p.dmgMult; // стартовый урон разряда 11, растёт с уровнем
+ var dmg=wd.dmg*lvlMul(slot.id,slot.lvl)*p.dmgMult; // стартовый урон разряда 11, растёт с уровнем
  var list=allTargets().concat(nearbyCrystals(p.x,p.y,wd.range)).filter(function(e){return !e.dead&&Math.hypot(e.x-p.x,e.y-p.y)<=wd.range;});
  if(!list.length)return;
  p.animCast=.3;p.animCastMax=.3;
@@ -4756,7 +4781,7 @@ function fireStorm(slot){
 function tickTotem(slot){
  // Тотем: раз в секунду лечит героя и бьёт врагов в ауре
  var wd=WEAPONS.totem,p=P;
- var dmg=wd.dmg*(1+.35*(slot.lvl-1))*p.dmgMult;
+ var dmg=wd.dmg*lvlMul(slot.id,slot.lvl)*p.dmgMult;
  p.hp=Math.min(p.maxHp,p.hp+.3); // 0.3 HP в секунду на 1 уровне
  var list=allTargets().concat(nearbyCrystals(p.x,p.y,wd.range)).filter(function(e){return !e.dead&&Math.hypot(e.x-p.x,e.y-p.y)<=wd.range;});
  for(var i=0;i<list.length;i++)damageEnemy(list[i],dmg);
@@ -4764,7 +4789,7 @@ function tickTotem(slot){
 }
 function fireWeapon(w){
  var wd=WEAPONS[w.id],p=P;if(!wd||wd.melee)return;
- var mul=p.dmgMult,dmg=weaponDamage(w.id)*(1+0.35*(w.lvl-1))*mul;
+ var mul=p.dmgMult,dmg=weaponDamage(w.id)*lvlMul(w.id,w.lvl)*mul;
  var target=nearestEnemy(p.x,p.y,wd.range||440)||nearbyCrystals(p.x,p.y,wd.range||440).sort((a,b)=>dist2(a.x,a.y,p.x,p.y)-dist2(b.x,b.y,p.x,p.y))[0],ang=Math.atan2(p.dir.y,p.dir.x);if(target)ang=Math.atan2(target.y-p.y,target.x-p.x);
  /* веер стрел теперь наводится на ближайшего врага, как остальные дальнобойные атаки */
  p.dir.x=Math.cos(ang);p.dir.y=Math.sin(ang);var i,a;
@@ -5143,7 +5168,7 @@ function spawnEnemy(){
  spawnEnemyAt(kind,q.x,q.y,elite);
 }
 function updateWaveEvents(dt){
- if(G.finalStarted)return;
+ if(G.finalStarted||G.calmT>0)return;
  G.waveEventT-=dt;
  if(G.waveEventT>0)return;
  G.waveEventT+=32;
@@ -5221,7 +5246,7 @@ function strikeCrystal(d,damage){
 }
 function hitCrystalsWithMelee(strike) {
  const wd=WEAPONS[strike.id],range=(wd.range||100)+(wd.splash||0);
- const damage=weaponDamage(strike.id)*(1+.35*(strike.lvl-1))*P.dmgMult;
+ const damage=weaponDamage(strike.id)*lvlMul(strike.id,strike.lvl)*P.dmgMult;
  for(const d of nearbyCrystals(P.x,P.y,range)){
   const dx=d.x-P.x,dy=d.y-P.y;
   if(Math.hypot(dx,dy)<=range+d.r&&dx*Math.cos(strike.ang)+dy*Math.sin(strike.ang)>0)damageEnemy(d,damage);
@@ -5337,14 +5362,15 @@ const ARMORY_BY_CLASS={
 if(window.refreshHeroMenu)window.refreshHeroMenu();
 const WEAPON_SLOTS=6;
 const MAX_WEAPON_LEVEL=5;
+const weaponMaxLevel=id=>id==='snare'?4:MAX_WEAPON_LEVEL;
 const upgrades=[
- ['dmg','Меч огня','Урон +3%',5,()=>P.dmgMult+=.03],
- ['aspd','Клинки ветра','Скорость атаки +2%',5,()=>P.aspdMult+=.02],
+ ['dmg','Меч огня','Урон +8%',5,()=>P.dmgMult+=.08],
+ ['aspd','Клинки ветра','Скорость атаки +8%',5,()=>P.aspdMult+=.08],
  ['move','Плащ ветра','Скорость перемещения +2%',15,()=>P.speedMult+=.02],
  ['hp','Амулет земли','Максимум HP +10 и полное исцеление',10,()=>{P.maxHp+=10;P.hp=P.maxHp;}],
  ['regen','Кольцо жизни','+0,2% от максимального HP в секунду',10,()=>P.regRate+=.002],
- ['magnet','Камень притяжения','Текущий радиус сбора ×1,5',20,()=>P.magnet*=1.5],
- ['armor','Каменный доспех','Броня +2',10,()=>P.armor+=2],
+ ['magnet','Камень притяжения','Текущий радиус сбора ×1,5',8,()=>P.magnet*=1.5],
+ ['armor','Каменный доспех','Получаемый урон −8% (не больше 5 раз)',10,()=>P.armorPicks=(P.armorPicks||0)+1],
  ['wlevel','Наковальня титана','+1 уровень базовому оружию',5,()=>P.weapons[0].lvl=Math.min(MAX_WEAPON_LEVEL,P.weapons[0].lvl+1)],
  ['heal','Зелья жизни','Полное восстановление HP',10,()=>P.hp=P.maxHp],
  ['armory','Оружейная','Случайное оружие класса или повышение его уровня',10,showArmory]
@@ -5353,7 +5379,7 @@ UPGRADES=upgrades;
 
 function availableArmory(){
  if(P.weapons.length>=WEAPON_SLOTS)return [];
- return ARMORY_BY_CLASS[P.cls.id].filter(id=>!P.weapons.some(w=>w.id===id&&w.lvl>=MAX_WEAPON_LEVEL));
+ return ARMORY_BY_CLASS[P.cls.id].filter(id=>!P.weapons.some(w=>w.id===id&&w.lvl>=weaponMaxLevel(id)));
 }
 function finishUpgrade(){
  refreshRunStats();
@@ -5362,26 +5388,30 @@ function finishUpgrade(){
  else{document.getElementById('levelup').classList.add('hidden');G.state='play';}
 }
 function showArmory(){
- const pool=availableArmory(),id=pool[ri(0,pool.length-1)],weapon=WEAPONS[id];
- const held=P.weapons.find(w=>w.id===id);
+ const pool=availableArmory();
  const options=document.getElementById('choices');options.replaceChildren();
+ for(let n=0;n<3&&pool.length;n++){
+ const id=pool.splice(ri(0,pool.length-1),1)[0],weapon=WEAPONS[id];
+ const held=P.weapons.find(w=>w.id===id);
  const button=document.createElement('button');button.className='upBtn armoryChoice';
  const cv=document.createElement('canvas');cv.width=cv.height=58;
  drawArmoryIcon(cv.getContext('2d'),id,29,29);
  const name=document.createElement('b');name.textContent=weapon.name;
- const level=document.createElement('span');level.textContent=held?'Уровень '+held.lvl+' → '+(held.lvl+1):'Новое оружие · уровень 1';
+ const level=document.createElement('span');level.textContent=upgradeText(id,held);
  const desc=document.createElement('small');desc.textContent=weapon.desc||weaponDescription(id);
  if(id==='wolfPack'){const pack=wolfPackStats(held?held.lvl+1:1);desc.textContent=weapon.desc+' Волков: '+pack.count+' · урон за укус: '+pack.damage+'.';}
  button.append(cv,name,level,desc);options.append(button);
  button.onclick=()=>{
-  if(held)held.lvl=Math.min(MAX_WEAPON_LEVEL,held.lvl+1);
+  if(held)held.lvl=Math.min(weaponMaxLevel(id),held.lvl+1);
   else P.weapons.push({id,lvl:1,t:.2});
   finishUpgrade();
  };
+ }
 }
 openLevelUp=function(){
  G.state='levelup';joyReset();
- const pool=UPGRADES.filter(item=>item.id!=='armory'||availableArmory().length);
+ if([3,6,10,15].includes(P.lvl-G.lvQ+1)&&availableArmory().length){showArmory();refreshRunStats();document.getElementById('levelup').classList.remove('hidden');return;}
+ const pool=UPGRADES.filter(item=>(item.id!=='armory'||availableArmory().length)&&(item.id!=='armor'||(P.armorPicks||0)<5));
  const options=document.getElementById('choices');options.replaceChildren();
  for(let i=0;i<3&&pool.length;i++){
   const [item]=pool.splice(weightedIndex(pool),1);
@@ -5405,10 +5435,10 @@ function refreshRunStats(){
  const p=P,round=n=>+n.toFixed(2),main=p.weapons[0];
  const rows=[
   ['HP',round(p.hp)+' / '+p.maxHp],
-  ['Урон',round(weaponDamage(main.id)*p.dmgMult*(1+.35*(main.lvl-1))*activeDamageMultiplier())],
+  ['Урон',round(weaponDamage(main.id)*p.dmgMult*lvlMul(main.id,main.lvl)*activeDamageMultiplier())],
   ['Скорость атаки',round(100*p.aspdMult*(p.buffs.as>0?2:1))],
   ['Перемещение',round(p.speed*p.speedMult*(p.buffs.spd>0?1.5:1)*(p.slowT>0?.65:1))],
-  ['Броня',p.armor],['Регенерация',round(p.regRate*100)+'% HP/с'+(p.buffs.regen>0?' + 5 HP/с':'')]
+  ['Броня',p.armor+' • −'+8*(p.armorPicks||0)+'% урона'],['Регенерация',round(p.regRate*100)+'% HP/с'+(p.buffs.regen>0?' + 5 HP/с':'')]
  ];
  for(const el of [statsPanel,pausedStats])el.replaceChildren(...rows.map(([label,value])=>{
   const row=document.createElement('span');row.textContent=label+' · '+value;return row;
@@ -5423,7 +5453,7 @@ const armoryTypes={
  wolfPack:{name:'Стая',desc:'Постоянные волки Охотника атакуют разных врагов. Второй волк появляется на 2-м уровне.',dmg:7,col:'#c39462'},
  shieldbash:{name:'Толчок щитом',desc:'Раз в 3 с бьёт в сторону ближайшего врага и отбрасывает его',cd:3,fixedInterval:true,range:112,dmg:13,col:'#e9ca78'},
  hammerthrow:{name:'Бросок молота',desc:'Вращающийся молот летит к ближайшему врагу',cd:2.3,range:265,speed:315,dmg:20,col:'#f9ca64'},
- snare:{name:'Охотничья сеть',desc:'Бросок каждые 3 с. Останавливает обычного врага на 3 с',cd:3,fixedInterval:true,range:280,speed:340,dmg:0,col:'#d9c28c'},
+ snare:{name:'Охотничья сеть',desc:'Бросок каждые 3 с. Останавливает обычного врага на 3 с. Каждый уровень: +1 сеть (максимум 4)',cd:3,fixedInterval:true,range:280,speed:340,dmg:0,col:'#d9c28c'},
  venom:{name:'Клинки с ядом',desc:'Два боковых удара по 2 урона. Яд наносит по 3 урона в секунду в течение 5 с',cd:1.4,range:138,dmg:2,col:'#a7ee67'},
  lightspears:{name:'Копья света',desc:'Каждые 5 с выпускает пять световых копий в разные стороны',cd:5,fixedInterval:true,range:275,speed:340,dmg:16,col:'#fff0aa'},
  firearrow:{name:'Огненная стрела',desc:'Две самонаводящиеся огненные стрелы с горящим следом',cd:1.1,range:328,speed:365,dmg:14,col:'#ff962e'},
@@ -5441,7 +5471,7 @@ function weaponDescription(id){
   shadow:'Постоянные крылья теней по направлению управления',chain:'Молния перескакивает между целями',
   frost:'Пронзающий ледяной кристалл',fists:'Серия быстрых ближних ударов',
   storm:'Молнии с неба бьют врагов вокруг героя',totem:'Лечит героя и жжёт врагов в зелёной ауре',airSlash:'Дуги воздуха влево и вправо каждые 2 с, короткая дальность',fireBurp:'Короткий огонь вверх каждые 3 с и горение 3 с'};
- return text[id]||'Дополнительное оружие';
+ return text[id]||WEAPONS[id].desc||'Дополнительное оружие';
 }
 function drawArmoryIcon(g,id,x,y){
  const wd=WEAPONS[id],col=wd.col||'#f3d996';
@@ -5492,8 +5522,8 @@ function drawArmoryRune(g,shape,col){
 }
 function fireArmoryWeapon(w,wd){
  const p=P,id=w.id,dir=inputAngle(p);
- const force=(1+.35*(w.lvl-1))*p.dmgMult,damage=wd.dmg*force;
- const reach=wd.range*(id==='snare'?1+.12*(w.lvl-1):1);
+ const force=lvlMul(w.id,w.lvl)*p.dmgMult,damage=wd.dmg*force;
+ const reach=wd.range;
  if(id==='fireBurp'){
   p.animAtk=p.animAtkMax=.34;
   G.projs.push({kind:'fireBurp',x:p.x,y:p.y-20,vx:0,vy:-wd.speed,r:38,dmg:damage,
@@ -5506,7 +5536,7 @@ function fireArmoryWeapon(w,wd){
  p.animAtk=p.animAtkMax=.34;
  if(id==='shieldbash'||id==='venom'){
   const angles=id==='shieldbash'?[angle]:[0,Math.PI];
-  for(const a of angles)G.fx.push({t:'armorySwing',id,x:p.x,y:p.y,a,col:wd.col,life:.26,max:.26,r:wd.range});
+  for(const a of angles)G.fx.push({t:'armorySwing',id,x:p.x,y:p.y,a,col:wd.col,life:id==='shieldbash'?.4:.26,max:id==='shieldbash'?.4:.26,r:wd.range});
   const targets=allTargets().concat(nearbyCrystals(p.x,p.y,wd.range));
   for(const e of targets){
    const dx=e.x-p.x,dy=e.y-p.y,dist=Math.hypot(dx,dy);
@@ -5520,7 +5550,8 @@ function fireArmoryWeapon(w,wd){
   }
   return;
  }
- const angles=id==='lightspears'?Array.from({length:5},(_,i)=>dir+i*Math.PI*2/5):id==='crossbowShot'||id==='airSlash'?[0,Math.PI]:id==='throwblades'?[Math.PI/2,-Math.PI/2]:id==='ringOfArrows'?Array.from({length:10},(_,i)=>i*Math.PI/5):id==='firearrow'?[angle-.22,angle+.22]:[angle];
+ if(id==='snare'){throwNets(w,wd,reach,angle,damage);return;}
+  const angles=id==='lightspears'?Array.from({length:5},(_,i)=>dir+i*Math.PI*2/5):id==='crossbowShot'||id==='airSlash'?[0,Math.PI]:id==='throwblades'?[Math.PI/2,-Math.PI/2]:id==='ringOfArrows'?Array.from({length:10},(_,i)=>i*Math.PI/5):id==='firearrow'?[angle-.22,angle+.22]:[angle];
  for(const a of angles){
   const kind=id==='airSlash'?'airSlash':(id==='crossbowShot'||id==='ringOfArrows')?'arrow':id==='lightspears'?'holySpear':id;
   G.projs.push({kind,x:p.x,y:p.y,vx:Math.cos(a)*wd.speed,vy:Math.sin(a)*wd.speed,r:id==='airSlash'?32:id==='snare'?10:7,dmg:damage,
@@ -5528,11 +5559,23 @@ function fireArmoryWeapon(w,wd){
    pierce:id==='airSlash'?99:id==='lightspears'?2:1,short:id==='ringOfArrows'?1:0});
  }
 }
+/* по одной сети на уровень, каждая летит в свою цель; сначала ещё не пойманные */
+function throwNets(w,wd,reach,angle,damage){
+ const p=P,count=Math.min(w.lvl,4);
+ const near=allTargets().concat(nearbyCrystals(p.x,p.y,reach))
+  .filter(e=>!e.dead&&Math.hypot(e.x-p.x,e.y-p.y)<=reach)
+  .sort((a,b)=>((a.netUntil>G.time||a.boss)-(b.netUntil>G.time||b.boss))||dist2(a.x,a.y,p.x,p.y)-dist2(b.x,b.y,p.x,p.y));
+ for(let i=0;i<count;i++){
+  const t=near[i],a=t?Math.atan2(t.y-p.y,t.x-p.x):angle+(i-near.length+1)*.45;
+  G.projs.push({kind:'snare',x:p.x,y:p.y,vx:Math.cos(a)*wd.speed,vy:Math.sin(a)*wd.speed,r:10,dmg:damage,
+   life:reach/wd.speed,hit:new Set(),col:wd.col,created:G.time,pierce:1});
+ }
+}
 function updatePoison(){
  for(const group of [G.enemies,G.bosses])for(const e of group){
   const poison=e.poison;if(!poison||e.dead)continue;
   while(poison.next<=Math.min(G.time+1e-6,poison.end)&&!e.dead){
-   damageEnemy(e,poison.damage);poison.next+=POISON.interval;
+   G.src='venom';damageEnemy(e,poison.damage);G.src=null;poison.next+=POISON.interval;
   }
   if(G.time>=poison.end)e.poison=null;
  }
@@ -5544,20 +5587,43 @@ function updateBurn(){
  for(const group of [G.enemies,G.bosses])for(const e of group){
   const burn=e.burn;if(!burn||e.dead)continue;
   while(burn.next<=Math.min(G.time+1e-6,burn.end)&&!e.dead){
-   damageEnemy(e,burn.damage);burn.next+=BURN.interval;
+   G.src='burn';damageEnemy(e,burn.damage);G.src=null;burn.next+=BURN.interval;
   }
   if(G.time>=burn.end)e.burn=null;
  }
 }
-function drawNetMesh(g,x,y,r,alpha) {
- g.save();g.translate(x,y);g.globalAlpha*=alpha;
- const c='#e2d2a2';ellG(g,0,0,r,r*.73,'rgba(108,73,42,.16)',c,1.3);
- for(let i=-2;i<=2;i++){
-  const q=i*r*.24;
-  lineG(g,q-r*.45,-r*.58,q+r*.45,r*.58,1,c);
-  lineG(g,q+r*.45,-r*.58,q-r*.45,r*.58,1,'#a89271');
+var netSprite=null;
+function buildNetSprite(){
+ var c=document.createElement('canvas');c.width=c.height=160;var g=c.getContext('2d');
+ g.translate(80,80);g.lineCap=g.lineJoin='round';
+ var N=8,R=64,rim=[];
+ for(var i=0;i<N;i++){var a=i/N*Math.PI*2-Math.PI/2;rim.push([Math.cos(a)*R,Math.sin(a)*R*.88]);}
+ function web(width,col){
+  g.strokeStyle=col;g.lineWidth=width;g.beginPath();
+  for(var i=0;i<N;i++){g.moveTo(0,0);g.lineTo(rim[i][0],rim[i][1]);}
+  [.34,.67,1].forEach(function(k){
+   g.moveTo(rim[0][0]*k,rim[0][1]*k);
+   for(var i=1;i<=N;i++){var p=rim[i%N],q=rim[i-1];g.quadraticCurveTo((p[0]+q[0])*.41*k,(p[1]+q[1])*.41*k,p[0]*k,p[1]*k);}
+  });
+  g.stroke();
  }
- g.restore();
+ web(8,'#2b1a0c');web(4.2,'#d9b46a');web(1.4,'#fff0bd');
+ function dot(x,y,r,fill){g.fillStyle=fill;g.strokeStyle='#2b1a0c';g.lineWidth=2.5;g.beginPath();g.arc(x,y,r,0,7);g.fill();g.stroke();}
+ [.34,.67].forEach(function(k){rim.forEach(function(p){dot(p[0]*k,p[1]*k,3.4,'#b98a45');});});
+ rim.forEach(function(p){dot(p[0]*1.08,p[1]*1.08,8,'#8d949c');dot(p[0]*1.08-2,p[1]*1.08-2.5,2.4,'#dfe5ea');});
+ return c;
+}
+function drawNetMesh(g,x,y,r,alpha) {
+ if(!netSprite)netSprite=buildNetSprite();
+ var k=r/64;
+ g.save();g.globalAlpha*=alpha;g.drawImage(netSprite,x-80*k,y-80*k,160*k,160*k);g.restore();
+}
+/* сеть, накинутая на противника: держится весь срок эффекта */
+function drawNetOnEnemy(e,x,y){
+ if(!(e.netUntil>G.time))return;
+ var left=e.netUntil-G.time,drop=Math.max(0,left-2.82)/.18;
+ var fade=left<.45?.45+.55*Math.abs(Math.cos(left*14)):1;
+ drawNetMesh(ctx,x,y-6-drop*14,e.r*1.55*(1+drop*.35+Math.sin(G.time*9+e.seed)*.025),.96*fade);
 }
 function drawVenomBlade(g,x,y,angle,scale){
  g.save();g.translate(x,y);g.rotate(angle);g.scale(scale,scale);
@@ -5600,9 +5666,55 @@ function drawArmoryProjectile(pr,angle){
  if(pr.kind==='throwblades'){drawVenomBlade(ctx,0,0,angle+Math.PI/2,1.1);return true;}
  return false;
 }
+function drawShieldBash(f){
+ const u=Math.max(0,Math.min(1,1-f.life/f.max)),c=Math.cos(f.a),sn=Math.sin(f.a),half=Math.acos(.45);
+ const out=t=>1-Math.pow(1-t,3),mix=(a,b,t)=>a+(b-a)*t;
+ /* замах -> резкий выпад -> задержка на ударе -> возврат */
+ const dist=v=>v<.14?mix(20,8,v/.14):v<.36?mix(8,54,out((v-.14)/.22)):v<.62?54+Math.sin((v-.36)/.26*Math.PI)*3:mix(54,22,(v-.62)/.38);
+ const fade=u<.72?1:(1-u)/.28;
+ ctx.save();ctx.translate(P.x,P.y-12);
+ /* ударная волна по реальной зоне поражения */
+ if(u>.26){
+  const k=Math.min(1,(u-.26)/.56),R=mix(46,f.r,out(k)),a=1-k;
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  ctx.fillStyle='rgba(255,205,110,'+(.22*a)+')';
+  ctx.beginPath();ctx.arc(0,0,R,f.a-half,f.a+half);ctx.arc(0,0,R*.62,f.a+half,f.a-half,true);ctx.closePath();ctx.fill();
+  for(const [off,width,col] of [[0,8,'255,196,90'],[0,3,'255,248,220'],[-16,2.5,'255,214,130']]){
+   ctx.strokeStyle='rgba('+col+','+a+')';ctx.lineWidth=width*(.4+a*.6);ctx.beginPath();ctx.arc(0,0,Math.max(1,R+off),f.a-half*(1-k*.15),f.a+half*(1-k*.15));ctx.stroke();
+  }
+  for(let i=0;i<9;i++){
+   const q=f.a+(i-4)*.23,d0=54+out(k)*(30+i%3*14);
+   lineG(ctx,Math.cos(q)*d0,Math.sin(q)*d0,Math.cos(q)*(d0+14*a),Math.sin(q)*(d0+14*a),2.2*a+.4,'rgba(255,236,180,'+a+')');
+  }
+  ctx.restore();
+ }
+ const punch=u>.3&&u<.5?Math.sin((u-.3)/.2*Math.PI):0,d=dist(u);
+ function shield(at,alpha){
+  ctx.save();ctx.globalAlpha=alpha;ctx.translate(c*at,sn*at);
+  /* щит развёрнут плоскостью по направлению удара */
+  ctx.rotate(f.a);ctx.scale(.72+punch*.1,1.12+punch*.18);ctx.rotate(Math.abs(f.a)>Math.PI/2?Math.PI:0);
+  const g=ctx;g.lineJoin='round';
+  g.beginPath();g.moveTo(-17,-19);g.quadraticCurveTo(0,-27,17,-19);g.lineTo(15,5);g.quadraticCurveTo(11,18,0,25);g.quadraticCurveTo(-11,18,-15,5);g.closePath();
+  g.fillStyle=metalG(g,-16,-22,32,46,'#4d6f93');g.fill();g.strokeStyle='#1d1610';g.lineWidth=5.5;g.stroke();g.strokeStyle='#f2c866';g.lineWidth=3;g.stroke();
+  lineG(g,0,-19,0,19,4,'#e7c374');lineG(g,-12,-5,12,-5,4,'#e7c374');
+  ellG(g,0,-5,6.5,6.5,'#ffe9a8','#5a3d14',1.5);ellG(g,-1.8,-7,2,2,'#ffffff');
+  for(const [px,py] of [[-11,-16],[11,-16],[-9,11],[9,11]])ellG(g,px,py,1.9,1.9,'#fff0c4','#5a3d14',.8);
+  ctx.restore();
+ }
+ if(u>.16&&u<.5){shield(dist(u-.1),.18*fade);shield(dist(u-.05),.34*fade);}
+ shield(d,fade);
+ if(punch>0){
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(c*(d+15),sn*(d+15));ctx.globalAlpha=punch;
+  ellG(ctx,0,0,13*punch,13*punch,'rgba(255,225,150,.55)');
+  for(let i=0;i<8;i++){const q=i*Math.PI/4+.3,l=(i%2?16:27)*punch;lineG(ctx,0,0,Math.cos(q)*l,Math.sin(q)*l,2,'#fff6d6');}
+  ctx.restore();
+ }
+ ctx.restore();
+}
 function drawArmorySwings(){
  for(const f of G.fx){
   if(f.t!=='armorySwing')continue;
+  if(f.id==='shieldbash'){drawShieldBash(f);continue;}
   const u=1-f.life/f.max;
   ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.a);ctx.globalAlpha=1-u;
   if(f.id==='shieldbash'){
@@ -6404,6 +6516,327 @@ nearestEnemy=function(x,y,maxD){
 };
 
 var lastT=performance.now();
+/* ===== 19 КЛАССОВЫХ ОРУЖИЙ: по пять доступных каждому герою ===== */
+(function(){
+ var TAU=Math.PI*2;
+ function foes(x,y,r){return allTargets().concat(nearbyCrystals(x,y,r)).filter(function(e){return !e.dead&&Math.hypot(e.x-x,e.y-y)<r+e.r*.5;});}
+ function near(r,x,y){x=x===undefined?P.x:x;y=y===undefined?P.y:y;return foes(x,y,r).sort(function(a,b){return dist2(a.x,a.y,x,y)-dist2(b.x,b.y,x,y);});}
+ function pick(a,n){a=a.slice();var out=[];while(a.length&&out.length<n)out.push(a.splice(Math.random()*a.length|0,1)[0]);return out;}
+ function hit(e,d){damageEnemy(e,d);}
+ function blast(x,y,r,d,fx){foes(x,y,r).forEach(function(e){hit(e,d);if(fx&&!e.dead&&e.t!=='bloodcrystal')fx(e);});}
+ function control(e,key,sec){if(!e.boss)e[key]=Math.max(e[key]||0,sec);}
+ function push(e,x,y,k){if(e.boss)return;var dx=e.x-x,dy=e.y-y,d=Math.hypot(dx,dy)||1;moveEnemyOnTerrain(e,dx/d*k,dy/d*k);}
+ function heal(v){P.hp=Math.min(P.maxHp,P.hp+v);}
+ function add(o){o.age=0;o.col=o.col||'#fff';G.extra.push(o);return o;}
+ function dot(x,y,r,f,s,w){ellG(ctx,x,y,r,r,f,s,w);}
+ function circ(x,y,r,fill,stroke,w){ctx.beginPath();ctx.arc(x,y,Math.max(.1,r),0,TAU);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=w||2;ctx.stroke();}}
+ function zone(x,y,r,life,every,onTick,paint){add({x:x,y:y,r:r,life:life,next:0,ground:true,tick:function(o){if(o.age>=o.next){o.next+=every;onTick(o);}},draw:paint});}
+ function shot(x,y,a,speed,range,o){o.x=x;o.y=y;o.a=a;o.life=range/speed;o.seen=new Set();
+  o.tick=function(s,dt){
+   if(s.home){var t=s.home.dead?near(220,s.x,s.y)[0]:s.home;if(t){s.home=t;var d=Math.atan2(t.y-s.y,t.x-s.x)-s.a;s.a+=Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*9);}}
+   var ox=s.x,oy=s.y;s.x+=Math.cos(s.a)*speed*dt;s.y+=Math.sin(s.a)*speed*dt;
+   foes(s.x,s.y,70).some(function(e){if(!s.seen.has(e)&&distToSeg(e.x,e.y,ox,oy,s.x,s.y)<e.r+s.size){s.seen.add(e);s.onHit(e,s);if(!s.pierce){s.life=0;return true;}}return false;});
+  };add(o);}
+ /* брошенный предмет летит дугой и срабатывает при падении */
+ function lob(tx,ty,time,paint,land){var sx=P.x,sy=P.y-14;add({life:time,x:sx,y:sy,tick:function(o){var u=Math.min(1,o.age/time);o.x=sx+(tx-sx)*u;o.y=sy+(ty-sy)*u-Math.sin(u*Math.PI)*60;},draw:function(o){ctx.translate(o.x,o.y);ctx.rotate(o.age*9);paint(ctx);},end:function(){land(tx,ty);}});}
+ function leaf(g,x,y,a,c){g.save();g.translate(x,y);g.rotate(a);ellG(g,0,0,6,2.6,c,'#1e3d1c',.7);g.restore();}
+ function skull(g,c){ellG(g,0,-2,9,8,c,'#241433',1.5);polyG(g,[-5,3,5,3,4,10,-4,10],c,'#241433',1);ellG(g,-3.5,-2,2.4,2.8,'#1a0d24');ellG(g,3.5,-2,2.4,2.8,'#1a0d24');}
+ function axe(g){lineG(g,0,14,0,-12,4,'#7a4b28');polyG(g,[1,-12,15,-16,18,-4,13,4,1,-2],'#dfe7ee','#2b3540',1.5);polyG(g,[-1,-12,-15,-16,-18,-4,-13,4,-1,-2],'#c3ced8','#2b3540',1.5);}
+ function keg(g){ellG(g,0,0,10,13,'#a9713a','#3b2210',2);lineG(g,-9,-6,9,-6,2.5,'#59616b');lineG(g,-9,6,9,6,2.5,'#59616b');ellG(g,0,0,2.5,2.5,'#f0d488');}
+ function trapArt(g,open){ellG(g,0,0,14,7,'#4a3a2c','#1c140d',1.5);for(var i=-3;i<=3;i++){polyG(g,[i*4-2,-2,i*4,-2-9*open,i*4+2,-2],'#dbe2e8','#333',.7);}dot(0,0,0,0);ellG(g,0,0,3.5,2,'#ff5a36');}
+ function orb(g,x,y,r,c){ellG(g,x,y,r*1.9,r*1.9,hexA(c,.28));ellG(g,x,y,r,r,c,'#fff',1);ellG(g,x-r*.25,y-r*.3,r*.4,r*.4,'#fff');}
+ function impArt(g,t){polyG(g,[-6,-2,-18,-10+Math.sin(t*14)*4,-10,4],'#6b2a58','#1d0b18',1);polyG(g,[6,-2,18,-10+Math.sin(t*14)*4,10,4],'#6b2a58','#1d0b18',1);ellG(g,0,3,6,7,'#d9553f','#3a120c',1.4);ellG(g,0,-6,7,6,'#e8664a','#3a120c',1.4);polyG(g,[-6,-9,-8,-17,-2,-11],'#f2d9a0');polyG(g,[6,-9,8,-17,2,-11],'#f2d9a0');ellG(g,-2.5,-6,1.6,1.3,'#b8ff5a');ellG(g,2.5,-6,1.6,1.3,'#b8ff5a');}
+ function bearArt(g,a){ellG(g,0,2,19,13,hexA('#7dff9a',.7),'#1f7a45',2);ellG(g,13,-8,10,9,hexA('#9dffb4',.82),'#1f7a45',2);ellG(g,8,-16,3.5,3.5,'#7dff9a','#1f7a45',1);ellG(g,19,-15,3.5,3.5,'#7dff9a','#1f7a45',1);ellG(g,16,-9,1.6,1.6,'#fff');ellG(g,20,-5,4,3,'#2f8f55');lineG(g,-10,11,-12,19,6,'#4fc977');lineG(g,8,11,9+a*8,19-a*14,6,'#4fc977');}
+
+ /* id: [класс, название, описание, перезарядка, урон, дальность, цвет, атака, значок] */
+ var NEW={
+  berserkaxe:['warrior','Топор берсерка','Крутящийся топор летит к врагу и возвращается, рубя всех на пути',2.6,24,230,'#ff8a5c',
+   function(w,d,r){var t=near(r)[0];if(!t)return false;var a=Math.atan2(t.y-P.y,t.x-P.x),seen=new Set(),half=false;
+    add({life:1.1,x:P.x,y:P.y,tick:function(o){var u=o.age/1.1,k=Math.sin(u*Math.PI)*r;if(u>.5&&!half){half=true;seen.clear();}
+      o.x=P.x+Math.cos(a)*k;o.y=P.y-10+Math.sin(a)*k;foes(o.x,o.y,24).forEach(function(e){if(!seen.has(e)){seen.add(e);hit(e,d);}});},
+     draw:function(o){ctx.translate(o.x,o.y);circ(0,0,23,null,'rgba(255,120,70,.45)',5);ctx.rotate(o.age*17);ctx.scale(1.25,1.25);axe(ctx);}});},axe],
+  blasttrap:['hunter','Взрывной капкан','Ставит капкан под ногами; враг взрывает его, поджигая всех рядом',3.2,30,85,'#ffb347',
+   function(w,d,r){add({life:12,x:P.x,y:P.y+8,ground:true,tick:function(o){if(o.age>.5&&foes(o.x,o.y,22).length){o.life=0;o.boom=true;}},
+     draw:function(o){ctx.translate(o.x,o.y);trapArt(ctx,1);if(o.age>.5)circ(0,0,17+Math.sin(o.age*6)*2,null,'rgba(255,110,60,.5)',1.5);},
+     end:function(o){if(!o.boom)return;blast(o.x,o.y,r,d,applyFireBurn);G.fx.push({t:'nova',x:o.x,y:o.y,r:r,life:.35,max:.35,col:'#ff8a2a'});spawnBurst(o.x,o.y,'#ffb347',18,170,3.5);}});},
+   function(g){trapArt(g,1.3);}],
+  smokebomb:['rogue','Дымовая бомба','Ядовитое облако дыма: враги в нём получают урон и разбегаются',5,6,75,'#9adf8a',
+   function(w,d,r){var t=near(260)[0];if(!t)return false;lob(t.x,t.y,.4,function(g){ellG(g,0,0,8,8,'#3d4a44','#111',2);lineG(g,3,-6,8,-12,2,'#d8b77a');dot(8,-12,2.5,'#ffd25a');},
+     function(x,y){zone(x,y,r,3,.5,function(o){blast(o.x,o.y,o.r,d,function(e){control(e,'fear',.45);});},function(o){var f=Math.min(1,o.age*5,(o.life-o.age)*2);
+       for(var i=0;i<9;i++){var a=i*TAU/9+o.age*(i%2?.7:-.5);circ(o.x+Math.cos(a)*r*.55,o.y+Math.sin(a)*r*.38,r*(.34+.06*Math.sin(o.age*4+i)),'rgba('+(i%3?'96,116,104':'110,170,100')+','+.45*f+')');}});});},
+   function(g){ellG(g,-6,4,8,7,'#6b7d72');ellG(g,6,4,9,8,'#7fae72');ellG(g,0,-5,10,9,'#93a89a','#2c3a31',1.2);}],
+  shadowstrike:['rogue','Удар из тени','Теневой клинок бьёт самого раненого врага; по слабым урон двойной',1.9,26,270,'#b48cff',
+   function(w,d,r){var t=near(r).sort(function(a,b){return a.hp/a.maxHp-b.hp/b.maxHp;})[0];if(!t)return false;var low=t.hp<t.maxHp*.4;hit(t,low?d*2:d);
+    add({life:.3,x:t.x,y:t.y,draw:function(o){var u=o.age/.3;ctx.translate(o.x,o.y);ctx.globalAlpha=1-u;circ(0,0,24*(1-u)+6,'rgba(45,20,70,.5)');
+      lineG(ctx,-26,-24,-26+52*Math.min(1,u*3),-24+48*Math.min(1,u*3),7,'#1c0d33');lineG(ctx,-26,-24,-26+52*Math.min(1,u*3),-24+48*Math.min(1,u*3),2.5,'#d7b8ff');
+      if(low)lineG(ctx,26,-24,-26,24,3,'#ff6b8a');}});},
+   function(g){g.rotate(.7);polyG(g,[0,-18,5,-4,2,7,-2,7,-5,-4],'#b48cff','#1c0d33',1.5);lineG(g,-7,8,7,8,3,'#4a2d70');lineG(g,0,9,0,16,3.5,'#2a1a40');}],
+  skyjudge:['priest','Кара небес','Столпы света обрушиваются на врагов (+1 столп за уровень)',2.8,20,300,'#ffe58a',
+   function(w,d,r){var list=pick(near(r),w.lvl);if(!list.length)return false;list.forEach(function(t){var x=t.x,y=t.y;blast(x,y,30,d);
+     add({life:.45,draw:function(o){var u=o.age/.45;ctx.globalCompositeOperation='lighter';var h=ctx.createLinearGradient(0,y-210,0,y);h.addColorStop(0,'rgba(255,230,140,0)');h.addColorStop(1,'rgba(255,240,180,'+.85*(1-u)+')');ctx.fillStyle=h;ctx.fillRect(x-16*(1-u*.6),y-210,32*(1-u*.6),210);circ(x,y,12+u*30,null,'rgba(255,240,180,'+(1-u)+')',3);}});});},
+   function(g){polyG(g,[-5,-18,5,-18,9,10,-9,10],'rgba(255,232,140,.75)');lineG(g,0,-13,0,7,3,'#fff');lineG(g,-6,-6,6,-6,3,'#fff');ellG(g,0,12,12,4,'#ffd45c');}],
+  holyground:['priest','Освящённая земля','Святой круг жжёт врагов и лечит героя, пока он стоит внутри',6,8,80,'#ffd66b',
+   function(w,d,r){zone(P.x,P.y,r,4,.5,function(o){blast(o.x,o.y,o.r,d);if(Math.hypot(P.x-o.x,P.y-o.y)<o.r)heal(.6+.3*w.lvl);},function(o){var f=Math.min(1,o.age*4,(o.life-o.age)*2);ctx.translate(o.x,o.y);ctx.scale(1,.7);ctx.globalAlpha=f;circ(0,0,r,'rgba(255,214,107,.17)','#ffe9a8',2.5);runeCircle(ctx,0,0,r*.68,'#fff0bd',o.age*.6,.7);lineG(ctx,0,-r*.4,0,r*.4,5,'rgba(255,245,200,.8)');lineG(ctx,-r*.25,-r*.13,r*.25,-r*.13,5,'rgba(255,245,200,.8)');});},
+   function(g){ellG(g,0,3,17,11,'rgba(255,214,107,.3)','#ffd66b',2);lineG(g,0,-15,0,9,4,'#fff3c4');lineG(g,-8,-8,8,-8,4,'#fff3c4');}],
+  lightorbs:['priest','Сферы веры','Светлые сферы кружат вокруг героя и обжигают врагов (+1 за два уровня)',6,11,78,'#fff1a8',
+   function(w,d,r){var n=2+Math.floor(w.lvl/2),last=new Map();add({life:4.5,tick:function(o){for(var i=0;i<n;i++){var a=o.age*3.2+i*TAU/n;foes(P.x+Math.cos(a)*r,P.y-8+Math.sin(a)*r,14).forEach(function(e){if(!(o.age-last.get(e)<.6)){last.set(e,o.age);hit(e,d);}});}},
+     draw:function(o){ctx.globalAlpha=Math.min(1,o.age*4,(o.life-o.age)*3);for(var i=0;i<n;i++){var a=o.age*3.2+i*TAU/n;for(var k=3;k>0;k--)circ(P.x+Math.cos(a-k*.14)*r,P.y-8+Math.sin(a-k*.14)*r,7-k*1.5,'rgba(255,240,160,'+(.35-k*.08)+')');orb(ctx,P.x+Math.cos(a)*r,P.y-8+Math.sin(a)*r,7,'#fff1a8');}}});},
+   function(g){circ(0,0,0);orb(g,0,-10,5,'#fff1a8');orb(g,-10,7,5,'#fff1a8');orb(g,10,7,5,'#fff1a8');}],
+  lavaburst:['shaman','Всплеск лавы','Сгусток лавы взрывается и оставляет горящую лужу',3.6,15,65,'#ff7a2a',
+   function(w,d,r){var t=near(280)[0];if(!t)return false;lob(t.x,t.y,.5,function(g){orb(g,0,0,9,'#ff7a2a');},function(x,y){blast(x,y,r,d,applyFireBurn);spawnBurst(x,y,'#ff8a2a',16,150,3.5);
+     zone(x,y,r*.85,2.5,.5,function(o){blast(o.x,o.y,o.r,d*.3,applyFireBurn);},function(o){var f=Math.min(1,(o.life-o.age)*2);ctx.translate(o.x,o.y);ctx.scale(1,.6);ctx.globalAlpha=f;circ(0,0,o.r,'rgba(150,35,10,.62)','#ff8a2a',4);for(var i=0;i<6;i++){var a=i*2.4;circ(Math.cos(a)*o.r*.55,Math.sin(a)*o.r*.55,5+4*Math.sin(o.age*5+i),'#ffc14d');}});});},
+   function(g){polyG(g,[-15,12,-8,-2,-3,3,1,-15,7,0,11,-5,15,12],'#ff6a1f','#5a1505',1.5);polyG(g,[-6,11,0,-1,6,11],'#ffd25a');}],
+  earthspikes:['shaman','Каменные шипы','Волна каменных шипов по земле пронзает и отбрасывает врагов',2.9,21,230,'#c9a36b',
+   function(w,d,r){var t=near(r)[0];if(!t)return false;var a=Math.atan2(t.y-P.y,t.x-P.x),sx=P.x,sy=P.y,seen=new Set();
+    add({life:.8,ground:true,tick:function(o){var k=30+Math.min(1,o.age/.45)*(r-30);foes(sx+Math.cos(a)*k,sy+Math.sin(a)*k,30).forEach(function(e){if(!seen.has(e)){seen.add(e);hit(e,d);if(!e.dead)push(e,sx,sy,22);}});},
+     draw:function(o){ctx.globalAlpha=Math.min(1,(.8-o.age)*4);for(var i=0;i<8;i++){var u=(o.age-i*.052)*8;if(u<=0)continue;var k=30+i*(r-30)/7,h=Math.min(1,u)*(22+i*2),x=sx+Math.cos(a)*k,y=sy+Math.sin(a)*k+8;ellG(ctx,x,y,13,5,'rgba(60,40,20,.5)');polyG(ctx,[x-10,y,x-2,y-h,x+3,y-h*.55,x+10,y],'#a88b64','#33230f',1.5);polyG(ctx,[x-2,y-h,x+3,y-h*.55,x+1,y],'#d9bd8c');}}});},
+   function(g){polyG(g,[-16,12,-9,-6,-4,12],'#a88b64','#33230f',1.5);polyG(g,[-6,12,1,-17,8,12],'#c9a36b','#33230f',1.5);polyG(g,[6,12,12,-4,17,12],'#a88b64','#33230f',1.5);}],
+  meteor:['mage','Метеор','Огромный метеор падает в гущу врагов и поджигает их',5,44,90,'#ff9440',
+   function(w,d,r){var list=near(340);if(!list.length)return false;var t=list[Math.random()*list.length|0],x=t.x,y=t.y;
+    add({life:.75,ground:false,draw:function(o){var u=o.age/.75;ctx.save();ctx.translate(x,y);ctx.scale(1,.55);circ(0,0,r,'rgba(255,90,30,'+.22*u+')','#ff7a2a',2);circ(0,0,r*u,null,'#ffd27a',2);ctx.restore();var mx=x+(1-u)*120,my=y-(1-u)*260;for(var k=6;k>0;k--)circ(mx+k*7,my-k*15,18-k*2,'rgba(255,'+(90+k*20)+',40,'+(.5-k*.06)+')');ellG(ctx,mx,my,17,17,'#7a3418','#ffb347',3);dot(mx-5,my-3,4,'#ffd27a');dot(mx+6,my+6,3,'#ffd27a');},
+     end:function(){blast(x,y,r,d,applyFireBurn);G.shake=Math.max(G.shake,5);G.fx.push({t:'nova',x:x,y:y,r:r*1.2,life:.4,max:.4,col:'#ff7a2a'});spawnBurst(x,y,'#ffb347',26,220,4);}});},
+   function(g){polyG(g,[16,-17,-9,-3,3,9],'rgba(255,130,40,.8)');ellG(g,-5,5,9,9,'#7a3418','#ffb347',2);dot(0,0,0);ellG(g,-7,3,2.5,2.5,'#ffd27a');}],
+  arcanemissiles:['mage','Чародейские стрелы','Самонаводящиеся стрелы маны (+1 за уровень)',2.1,9,320,'#d58cff',
+   function(w,d,r){var list=near(r);if(!list.length)return false;for(var i=0;i<2+w.lvl;i++)shot(P.x,P.y-16,-Math.PI/2+(i-(1+w.lvl)/2)*.65,330,430,{home:list[i%list.length],size:7,
+     onHit:function(e){hit(e,d);spawnBurst(e.x,e.y,'#d58cff',5,80,2);},draw:function(s){ctx.translate(s.x,s.y);ctx.rotate(s.a);ctx.globalCompositeOperation='lighter';lineG(ctx,-20,0,0,0,4,'rgba(170,90,255,.55)');orb(ctx,0,0,4.5,'#d58cff');}});},
+   function(g){for(var i=-1;i<=1;i++){lineG(g,-15,i*10+5,4,i*8-2,3,'#8a4fd0');orb(g,7,i*8-3,4,'#d58cff');}}],
+  frostring:['mage','Кольцо мороза','Расходящаяся волна инея ранит и замораживает врагов',4.5,14,135,'#9fe8ff',
+   function(w,d,r){if(!near(r+20).length)return false;var x=P.x,y=P.y,seen=new Set();add({life:.5,ground:true,tick:function(o){var k=Math.min(1,o.age/.35)*r;foes(x,y,k).forEach(function(e){if(!seen.has(e)){seen.add(e);hit(e,d);control(e,'frozen',1.2+.2*w.lvl);}});},
+     draw:function(o){var k=Math.min(1,o.age/.35)*r;ctx.globalAlpha=Math.min(1,(.5-o.age)*5);circ(x,y,k,'rgba(150,225,255,.16)','#dff8ff',4);for(var i=0;i<16;i++){var a=i*TAU/16;polyG(ctx,[x+Math.cos(a-.09)*k*.82,y+Math.sin(a-.09)*k*.82,x+Math.cos(a)*(k+9),y+Math.sin(a)*(k+9),x+Math.cos(a+.09)*k*.82,y+Math.sin(a+.09)*k*.82],'#bdefff','#3d86b8',1);}}});},
+   function(g){circ(0,0,0);for(var i=0;i<6;i++){g.save();g.rotate(i*Math.PI/3);lineG(g,0,0,0,-17,2.6,'#dff8ff');lineG(g,0,-10,5,-14,2,'#9fe8ff');lineG(g,0,-10,-5,-14,2,'#9fe8ff');g.restore();}}],
+  agony:['warlock','Проклятие агонии','Проклятые враги долго теряют здоровье (+1 цель за уровень)',3.4,7,300,'#c86bff',
+   function(w,d,r){var list=near(r).slice(0,1+w.lvl);if(!list.length)return false;list.forEach(function(e){add({life:3,next:.1,tick:function(o){if(e.dead){o.life=0;return;}if(o.age>=o.next){o.next+=.6;hit(e,d);}},
+      draw:function(o){if(e.dead)return;ctx.translate(e.x,e.y-e.r*2-6+Math.sin(o.age*6)*2);ctx.scale(.75,.75);skull(ctx,'#c86bff');}});});},
+   function(g){g.scale(1.4,1.4);skull(g,'#c86bff');}],
+  soulsiphon:['warlock','Похищение жизни','Луч вытягивает здоровье из врага и лечит героя',3,7,240,'#7dff6a',
+   function(w,d,r){var t=near(r)[0];if(!t)return false;add({life:1.2,next:0,tick:function(o){if(t.dead||Math.hypot(t.x-P.x,t.y-P.y)>r+60){o.life=0;return;}if(o.age>=o.next){o.next+=.3;hit(t,d);heal(.4+.2*w.lvl);}},
+      draw:function(o){ctx.globalCompositeOperation='lighter';for(var k=0;k<2;k++){ctx.beginPath();for(var i=0;i<=12;i++){var u=i/12,wav=Math.sin(u*9+o.age*14+k*3)*7*Math.sin(u*Math.PI);ctx.lineTo(P.x+(t.x-P.x)*u,P.y-14+(t.y-P.y+14)*u+wav);}ctx.strokeStyle=k?'#c9ffba':'rgba(70,230,80,.55)';ctx.lineWidth=k?1.6:6;ctx.stroke();}for(var i=0;i<4;i++){var u=1-(o.age*1.6+i/4)%1;orb(ctx,P.x+(t.x-P.x)*u,P.y-14+(t.y-P.y+14)*u,3,'#7dff6a');}}});},
+   function(g){g.beginPath();g.moveTo(-15,12);g.bezierCurveTo(-4,-14,4,16,15,-12);g.strokeStyle='#7dff6a';g.lineWidth=4;g.stroke();orb(g,-13,10,5,'#7dff6a');orb(g,13,-10,4,'#c9ffba');}],
+  impfamiliar:['warlock','Ручной бес','Бес летает рядом и мечет огонь скверны во врагов',1.5,13,300,'#ff6a4a',
+   function(w,d,r){var x=P.x-34,y=P.y-38,t=near(r,x,y)[0];if(!t)return false;w.castAt=G.time;shot(x,y,Math.atan2(t.y-y,t.x-x),340,r+60,{home:t,size:8,onHit:function(e){hit(e,d);if(!e.dead&&e.t!=='bloodcrystal')applyFireBurn(e);},draw:function(s){orb(ctx,s.x,s.y,5.5,'#a6ff4d');}});},
+   function(g){g.scale(1.05,1.05);impArt(g,0);}],
+  thorns:['druid','Терновник','Колючие лозы вырастают вокруг героя, ранят и удерживают врагов',4.6,12,100,'#8fce5a',
+   function(w,d,r){if(!near(r).length)return false;var x=P.x,y=P.y;blast(x,y,r,d,function(e){control(e,'rootT',1+.15*w.lvl);});
+    add({life:1.1,ground:true,draw:function(o){var k=Math.min(1,o.age*6);ctx.globalAlpha=Math.min(1,(1.1-o.age)*3);for(var i=0;i<10;i++){var a=i*TAU/10,ex=x+Math.cos(a)*r*k,ey=y+Math.sin(a)*r*.75*k;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*18,y+Math.sin(a)*14);ctx.quadraticCurveTo(x+Math.cos(a+.45)*r*.6*k,y+Math.sin(a+.45)*r*.45*k,ex,ey);ctx.strokeStyle='#2c4a1c';ctx.lineWidth=6;ctx.stroke();ctx.strokeStyle='#6f9b3c';ctx.lineWidth=3;ctx.stroke();polyG(ctx,[ex-4,ey+2,ex,ey-14*k,ex+4,ey+2],'#e8dcae','#3a2c14',1);leaf(ctx,(x+ex)/2,(y+ey)/2,a+1,'#7fc24e');}}});},
+   function(g){for(var i=0;i<5;i++){g.save();g.rotate(i*TAU/5);lineG(g,0,0,2,-13,4,'#5d8a32');polyG(g,[-1,-12,4,-19,5,-11],'#e8dcae','#3a2c14',.8);g.restore();}leaf(g,0,0,.6,'#8fce5a');}],
+  spiritbear:['druid','Дух медведя','Призрачный медведь бьёт лапой врагов рядом и отбрасывает их',1.7,23,150,'#7dff9a',
+   function(w,d,r){var t=near(r)[0];if(!t)return false;var x=t.x,y=t.y;blast(x,y,42,d,function(e){push(e,P.x,P.y,26);});w.castAt=G.time;w.bx=x;w.by=y;
+    add({life:.3,draw:function(o){var u=o.age/.3;ctx.translate(x,y);ctx.globalAlpha=1-u;for(var i=-1;i<=1;i++){ctx.beginPath();ctx.moveTo(-18+i*10,-22);ctx.quadraticCurveTo(6+i*10,-4,i*10+4,-22+40*Math.min(1,u*2.5));ctx.strokeStyle='#dcffe4';ctx.lineWidth=4;ctx.stroke();}}});},
+   function(g){g.scale(.85,.85);g.translate(-4,0);bearArt(g,.4);}],
+  moonfire:['druid','Лунный огонь','Лунные лучи бьют по врагам и на миг оглушают (+1 луч за два уровня)',2.4,17,310,'#c7d6ff',
+   function(w,d,r){var list=pick(near(r),1+Math.floor(w.lvl/2));if(!list.length)return false;list.forEach(function(t){var x=t.x,y=t.y;hit(t,d);control(t,'frozen',.4);
+     add({life:.5,draw:function(o){var u=o.age/.5;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=1-u;lineG(ctx,x+28,y-170,x,y,13*(1-u)+2,'rgba(140,160,255,.55)');lineG(ctx,x+28,y-170,x,y,3,'#eef3ff');ctx.translate(x,y-4);circ(0,0,10+u*18,null,'#c7d6ff',2.5);polyG(ctx,[0,-13,4,-3,13,0,4,3,0,13,-4,3,-13,0,-4,-3],'#eef3ff');}});});},
+   function(g){g.beginPath();g.arc(-1,0,15,.9,5.4);g.bezierCurveTo(-2,-7,-2,7,8,12);g.fillStyle='#d5e0ff';g.fill();g.strokeStyle='#5566b0';g.lineWidth=1.5;g.stroke();ellG(g,9,-4,3,3,'#fff');}],
+  brewkeg:['monk','Бочонок хмельного','Бочонок взрывается: урон, отбрасывание и растерянность врагов',3.8,27,75,'#f0c060',
+   function(w,d,r){var t=near(270)[0];if(!t)return false;lob(t.x,t.y,.5,keg,function(x,y){blast(x,y,r,d,function(e){push(e,x,y,30);control(e,'fear',1);});spawnBurst(x,y,'#ffd67a',22,180,3.5);
+     add({life:.7,ground:true,draw:function(o){var u=o.age/.7;ctx.translate(x,y);ctx.scale(1,.65);ctx.globalAlpha=1-u;circ(0,0,r*Math.min(1,u*4),'rgba(235,180,60,.5)','#fff1c4',4);for(var i=0;i<12;i++){var a=i*2.4;circ(Math.cos(a)*r*(.3+u*.6),Math.sin(a)*r*(.3+u*.6),4*(1-u)+1,'#fff6da');}}});});},keg]
+ };
+
+ G.extra=G.extra||[];
+ Object.keys(NEW).forEach(function(id){var n=NEW[id];
+  WEAPONS[id]=armoryTypes[id]={name:n[1],desc:n[2],cd:n[3],dmg:n[4],range:n[5],col:n[6],armory:true};
+  if(ARMORY_BY_CLASS[n[0]].indexOf(id)<0)ARMORY_BY_CLASS[n[0]].push(id);});
+ var fire0=fireArmoryWeapon;
+ fireArmoryWeapon=function(w,wd){
+  var n=NEW[w.id];if(!n)return fire0(w,wd);
+  if(n[7](w,wd.dmg*lvlMul(w.id,w.lvl)*P.dmgMult,wd.range)===false){w.t=.12;return;}
+  P.animAtk=P.animAtkMax=.3;
+ };
+ var icon0=drawArmoryIcon;
+ drawArmoryIcon=function(g,id,x,y){
+  var n=NEW[id];if(!n)return icon0.apply(this,arguments);
+  var k=(arguments[4]||1);g.save();g.translate(x,y);g.scale(k,k);ellG(g,0,0,23,23,hexA(n[6],.16),hexA(n[6],.75),1.5);n[8](g);g.restore();
+ };
+ var reset0=resetGame;resetGame=function(i){reset0(i);G.extra=[];};
+ var update0=update;update=function(dt){
+  update0(dt);if(G.state!=='play'||!G.extra)return;
+  var list=G.extra;G.extra=[];
+  list.forEach(function(o){o.age+=dt;G.src=o.src;var n=G.extra.length;if(o.tick)o.tick(o,dt);if(o.age<o.life)G.extra.push(o);else if(o.end)o.end(o);for(var i=n;i<G.extra.length;i++)if(!G.extra[i].src)G.extra[i].src=o.src;G.src=null;});
+ };
+ function paint(ground){(G.extra||[]).forEach(function(o){if(!!o.ground===ground&&o.draw){ctx.save();o.draw(o);ctx.restore();}});}
+ var fields0=drawFields;drawFields=function(p){fields0(p);paint(true);};
+ var swings0=drawArmorySwings;drawArmorySwings=function(){
+  swings0();paint(false);
+  P.weapons.forEach(function(w){
+   var since=G.time-(w.castAt===undefined?-9:w.castAt);
+   if(w.id==='impfamiliar'){ctx.save();ctx.translate(P.x-34,P.y-38+Math.sin(G.time*4)*4);impArt(ctx,G.time);ctx.restore();}
+   if(w.id==='spiritbear'){var u=since<.35?Math.sin(since/.35*Math.PI):0,hx=P.x+38,hy=P.y+4,face=w.bx!==undefined&&w.bx<P.x?-1:1;
+    ctx.save();ctx.translate(u?hx+(w.bx-hx)*u*.75:hx,u?hy+(w.by-hy)*u*.75:hy+Math.sin(G.time*3)*2);ctx.scale(face,1);ctx.globalAlpha=.85;bearArt(ctx,u);ctx.restore();}
+  });
+ };
+})();
+
+/* ===== БАЛАНС И СТАТИСТИКА ===== */
+function spawnRate(t){return .75+11.25*Math.pow(Math.min(1,t/1200),1.6);} /* врагов в секунду */
+(function(){
+ WEAPONS.holyground.dmg=5.6;WEAPONS.lightorbs.dmg=8.8;WEAPONS.storm.dmg=28;WEAPONS.shieldbash.dmg=26;
+ CLASSES.forEach(function(c){if(c.id==='rogue')c.stats.dmg*=.8;if(c.id==='monk')c.stats.dmg*=.88;});
+ var damage0=damageEnemy;
+ damageEnemy=function(e,d){
+  var before=e.hp,alive=!e.dead;damage0(e,d);
+  if(alive&&e.t!=='bloodcrystal'&&before>e.hp){var k=G.src||'other';G.dealt[k]=(G.dealt[k]||0)+Math.min(before,before-e.hp);}
+ };
+ G.dealt={};
+ var reset0=resetGame;resetGame=function(i){reset0(i);G.dealt={};G.calmT=0;G.bossAlive=0;};
+ var update0=update;update=function(dt){
+  update0(dt);
+  var n=G.bosses.filter(function(b){return !b.dead;}).length;
+  if(n<G.bossAlive)G.calmT=15;else if(G.calmT>0)G.calmT-=dt;
+  G.bossAlive=n;
+ };
+ var pets0=updatePets;updatePets=function(dt){G.src=P.cls.id==='hunter'?'wolfPack':'skill';pets0(dt);G.src=null;};
+ var end0=endGame;endGame=function(win){
+  end0(win);
+  var box=document.getElementById('dmgStats');
+  if(!box){box=document.createElement('div');box.id='dmgStats';box.style.cssText='margin:6px auto 12px;width:min(320px,86vw);max-height:32vh;overflow:auto;font-size:14px';document.getElementById('endScreen').insertBefore(box,document.getElementById('restartBtn'));}
+  var total=Object.values(G.dealt).reduce(function(a,b){return a+b;},0)||1,names={other:'Прочее',skill:'Способности',ultboss:'Ультимейт по боссам',burn:'Горение'};
+  box.replaceChildren();
+  Object.entries(G.dealt).sort(function(a,b){return b[1]-a[1];}).forEach(function(r){
+   var row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;gap:12px';
+   var a=document.createElement('span'),b=document.createElement('span');a.textContent=names[r[0]]||(WEAPONS[r[0]]||{}).name||r[0];b.textContent=Math.round(r[1])+' • '+Math.round(r[1]/total*100)+'%';
+   row.append(a,b);box.append(row);
+  });
+ };
+})();
+
+/* ===== БОССЫ: здоровье, фазы, прыжок, ярость, награда, статистика ===== */
+(function(){
+ [2000,4500,9000,18000].forEach(function(hp,i){BOSSES[i].hp=hp;});
+ function say(b,text,col){bossSay(b,text,col);}
+ function ring(b,count,speed,dmg,col){
+  for(var i=0;i<count;i++){var a=(i+.5)/count*Math.PI*2;G.eprojs.push({x:b.x,y:b.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,r:8,dmg:dmg,life:3.4,col:col});}
+ }
+ function later(b,t,fn){b.queue.push({t:t,fn:fn});}
+ function step(b,dt){
+  if(!b.queue){b.queue=[];b.phase2=0;b.fight=0;b.leapT=13;}
+  b.fight+=dt;
+  var final=b.kind==='nightwarden',share=b.hp/b.maxHp;
+  var phase=final?(share<=1/3?2:share<=2/3?1:0):(share<=.5?1:0);
+  if(phase>b.phase2){b.phase2=phase;say(b,final&&phase===2?'ЗАТМЕНИЕ ПОЛНОЕ':'НОВАЯ ФАЗА','#ffd25a');G.shake=Math.max(G.shake,10);G.fx.push({t:'nova',x:b.x,y:b.y,r:190,life:.6,max:.6,col:'#ffd25a'});}
+  if(!b.enraged&&b.fight>=120){b.enraged=true;b.dmg*=1.25;say(b,'ЯРОСТЬ!','#ff4d4d');}
+  /* прыжок к герою, если тот держится далеко */
+  b.leapT-=dt;
+  if(b.leapT<=0&&!(b.chargeT>0)&&Math.hypot(P.x-b.x,P.y-b.y)>260){
+   b.leapT=13;var x=P.x,y=P.y;say(b,'ПРЫЖОК','#ff9a66');addCircleTele(x,y,75,1,b.dmg,{col:'#ff5b48',effect:'claw'});
+   later(b,1,function(){G.fx.push({t:'nova',x:b.x,y:b.y,r:60,life:.3,max:.3,col:'#ff9a66'});b.x=x;b.y=y;b.hitT=Math.max(b.hitT,1);G.shake=Math.max(G.shake,8);});
+  }
+  for(var i=b.queue.length-1;i>=0;i--){var q=b.queue[i];q.t-=dt;if(q.t<=0){b.queue.splice(i,1);q.fn();}}
+ }
+ /* дополнительный приём новой фазы после обычного умения */
+ function extra(b,newTele){
+  if(b.kind==='grommar'){
+   if(newTele.some(function(t){return t.charge;}))later(b,2.2,function(){var a=Math.atan2(P.y-b.y,P.x-b.x);say(b,'ПОВТОРНЫЙ БРОСОК','#ff8575');addLineTele(b.x,b.y,a,350,96,.9,32,{col:'#ff4d43',effect:'claw',charge:true,owner:b});});
+   else later(b,.8,function(){ring(b,12,190,16,'#ff5b6b');});
+  }else{
+   var col=b.kind==='gnarl'?'#ff7733':b.kind==='morn'?'#6fe7ff':'#e490ff';
+   later(b,.8,function(){ring(b,14,165,16,col);});
+   if(b.phase2>1)later(b,1.6,function(){ring(b,18,200,18,'#ffb063');});
+  }
+ }
+ var bosses0=updateBosses;
+ updateBosses=function(dt){
+  var alive=G.bosses.filter(function(b){return !b.dead;});
+  var nt=G.tele.length,np=G.eprojs.length;
+  alive.forEach(function(b){step(b,dt);});
+  var before=alive.map(function(b){return {t:b.abT,n:G.tele.length};});
+  bosses0(dt);
+  alive.forEach(function(b,i){
+   if(b.abT>before[i].t&&b.phase2){b.abT*=.8;extra(b,G.tele.slice(before[i].n));}
+  });
+  if(alive.some(function(b){return b.enraged;})){
+   G.tele.slice(nt).forEach(function(t){if(t.dmg)t.dmg*=1.25;});
+   G.eprojs.slice(np).forEach(function(p){if(p.dmg)p.dmg*=1.25;});
+  }
+ };
+ /* журнал боёв */
+ var spawn0=spawnBoss;
+ spawnBoss=function(i){spawn0(i);var b=G.bosses[G.bosses.length-1];G.fights.push({boss:b,name:b.name,start:G.time,end:null,taken:0});};
+ var hurt0=hurtPlayer;
+ hurtPlayer=function(d){var h=P.hp;hurt0(d);var lost=h-Math.max(0,P.hp);if(lost>0&&G.fights)G.fights.forEach(function(f){if(f.end===null)f.taken+=lost;});};
+ var reset0=resetGame;resetGame=function(i){reset0(i);G.fights=[];G.rewards=0;setTitle(null);};
+ G.fights=[];
+ var title=null,titleText='';
+ function setTitle(text){
+  title=title||document.querySelector('#levelup h1,#levelup h2,#levelup h3');
+  if(!title)return;
+  if(text){if(!titleText)titleText=title.textContent;title.textContent=text;}else if(titleText){title.textContent=titleText;titleText='';}
+ }
+ var finish0=finishUpgrade;finishUpgrade=function(){setTitle(null);finish0();};
+ var update0=update;
+ update=function(dt){
+  update0(dt);
+  G.fights.forEach(function(f){if(f.end===null&&f.boss.dead){f.end=G.time;if(f.boss.kind!=='nightwarden')G.rewards++;}});
+  if(G.rewards>0&&G.state==='play'&&!(G.lvQ>0)){
+   G.rewards--;
+   if(!availableArmory().length){P.hp=P.maxHp;return;}
+   G.state='levelup';joyReset();G.lvQ=1;setTitle('Награда за босса');showArmory();refreshRunStats();document.getElementById('levelup').classList.remove('hidden');
+  }
+ };
+ var end0=endGame;
+ endGame=function(win){
+  end0(win);
+  var box=document.getElementById('dmgStats');
+  G.fights.forEach(function(f){
+   var done=f.end!==null||f.boss.dead,sec=Math.round((f.end!==null?f.end:G.time)-f.start);
+   var row=document.createElement('div');row.style.cssText='margin-top:6px;border-top:1px solid rgba(255,255,255,.2);padding-top:4px';
+   row.textContent=f.name+': '+(done?'побеждён за ':'не побеждён, бой ')+sec+' с • получено урона '+Math.round(f.taken);
+   box.append(row);
+  });
+ };
+})();
+
+/* ===== РОСТ ОРУЖИЯ И СПОСОБНОСТЕЙ ===== */
+/* там, где с уровнем растёт число снарядов или целей: +10% урона, иначе +25% */
+var COUNT_GROWTH={fan:'стрел',crows:'воронов',storm:'молний',skyjudge:'столпов',arcanemissiles:'стрел',agony:'целей',moonfire:'лучей',lightorbs:'сфер',snare:'сетей'};
+var EXTRA_SHOT={frost:1,hammerthrow:1,lightspears:1,firearrow:1,crossbowShot:1,throwblades:1,ringOfArrows:1,airSlash:1,fireBurp:1,chain:1};
+function lvlMul(id,l){return 1+(COUNT_GROWTH[id]?.1:.25)*(l-1);}
+function bonusSteps(l){return (l>=3?1:0)+(l>=5?1:0);}
+function weaponCount(id,l){
+ return {fan:Math.min(1+l,5),crows:2+Math.floor((l-1)/2),storm:Math.min(6,1+l),skyjudge:l,arcanemissiles:2+l,agony:1+l,moonfire:1+Math.floor(l/2),lightorbs:2+Math.floor(l/2),snare:Math.min(l,4)}[id];
+}
+/* на 3 и 5 уровне: площадным оружиям +12% радиуса за ступень */
+function withBonus(id,l,fn){
+ var w=WEAPONS[id],k=bonusSteps(l);
+ if(!w||!k||COUNT_GROWTH[id]||id==='wolfPack'||(EXTRA_SHOT[id]&&id!=='chain'))return fn();
+ var r=w.range,sp=w.splash,mt=w.maxTargets;
+ if(id==='chain')w.maxTargets=(mt||2)+k;else{w.range=r*(1+.12*k);if(sp)w.splash=sp*(1+.12*k);}
+ try{return fn();}finally{w.range=r;w.splash=sp;w.maxTargets=mt;}
+}
+(function(){
+ var melee0=performMeleeStrike;performMeleeStrike=function(st){return withBonus(st.id,st.lvl,function(){return melee0(st);});};
+ var fields0=drawFields;drawFields=function(p){
+  var aura=p.weapons.find(function(w){return w.id==='holy'||w.id==='shadow';});
+  return aura?withBonus(aura.id,aura.lvl,function(){return fields0(p);}):fields0(p);
+ };
+ /* способности: +6% урона за уровень героя */
+ var damage0=damageEnemy;
+ damageEnemy=function(e,d){if(G.src==='skill'&&P)d*=1+.06*(P.lvl-1);damage0(e,d);};
+ function cooled(){return Math.pow(.9,(P.lvl>=10?1:0)+(P.lvl>=20?1:0));}
+ function cast(orig,key,ult){
+  if(!P||P[key]>0)return orig();
+  G.src='skill';orig();G.src=null;
+  if(!(P[key]>0))return;
+  P[key]*=cooled();
+  if(ult)G.bosses.forEach(function(b){
+   if(b.dead||Math.hypot(b.x-P.x,b.y-P.y)>600)return;
+   G.src='ultboss';damageEnemy(b,b.maxHp*.03/activeDamageMultiplier());G.src=null;
+   G.fx.push({t:'nova',x:b.x,y:b.y,r:b.r*2.4,life:.45,max:.45,col:'#ffe680'});
+  });
+ }
+ var skill0=useSkill;useSkill=function(){cast(skill0,'skillT',false);};
+ var ult0=useUlt;useUlt=function(){cast(ult0,'ultT',true);};
+})();
+/* что изменится при взятии оружия */
+function upgradeText(id,held){
+ if(id==='wolfPack')return held?'Уровень '+held.lvl+' → '+(held.lvl+1):'Новое оружие · уровень 1';
+ var l=held?held.lvl:0,n=l+1,base=weaponDamage(id)*P.dmgMult,parts=[];
+ var num=function(v){return Math.round(v);};
+ if(base>0)parts.push('урон '+(held?num(base*lvlMul(id,l))+' → ':'')+num(base*lvlMul(id,n)));
+ if(COUNT_GROWTH[id]){var a=held?weaponCount(id,l):null,b=weaponCount(id,n);if(!held||a!==b)parts.push(COUNT_GROWTH[id]+' '+(held?a+' → ':'')+b);}
+ else if(n===3||n===5)parts.push(id==='chain'?'+1 цель':EXTRA_SHOT[id]?'+1 снаряд':'радиус +12%');
+ return (held?'Уровень '+l+' → '+n:'Новое · уровень 1')+': '+parts.join(', ');
+}
+
 /* ===== ОПТИМИЗАЦИЯ ТОЛПЫ: готовые кадры врагов (логика и баланс не затронуты) ===== */
 (function(){
  var ATK_STEPS=8,BAKES_PER_FRAME=6,bakesLeft=BAKES_PER_FRAME,bakeTime=-1;
@@ -6469,7 +6902,7 @@ var lastT=performance.now();
    ctx.globalAlpha=.44;oval(shadowC,x+2,y+e.r*.88,e.r*1.05,e.r*.34);ctx.globalAlpha=1;
    blit(a,x,y,sc,face,Math.max(.2,spawn));
    drawEnemyStatus(e,x,y,atk);
-   if(e.netUntil>G.time)drawNetMesh(ctx,x,y-8,e.r*1.35,.76);
+   drawNetOnEnemy(e,x,y);
    if(e.poison)ellG(ctx,x,y+e.r*.5,e.r*.84,e.r*.23,'rgba(147,232,68,.23)','#b9ef72',1);
    if(e.burn)drawBurnStatus(ctx,x,y-e.r-3);
    return;
@@ -6479,6 +6912,7 @@ var lastT=performance.now();
   if(e.elite){ctx.fillStyle='rgba(190,95,255,.11)';ctx.beginPath();ctx.ellipse(x,y+e.r*.6,e.r*1.6,e.r*.72,0,0,7);ctx.fill();eliteRing(x,y+e.r*.65,e.r*1.2);}
   if(e.flash>0){ctx.strokeStyle='rgba(255,245,220,'+Math.min(1,e.flash*9)+')';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(x,y,e.r*1.35,e.r*1.9,0,0,7);ctx.stroke();}
   blit(sprite(img),Math.round(x),Math.round(y),sc,1,Math.max(.15,spawn));
+  drawNetOnEnemy(e,x,y);
   drawEnemyStatus(e,x,y,atk);
  };
 })();
